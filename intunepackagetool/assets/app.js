@@ -103,6 +103,7 @@ const titleLine = byId('name'), detail = byId('detail');
 const initial = [titleLine.textContent, detail.textContent, statusLine.textContent];
 let job, url, outputName;
 function reset(error) {
+    resetGuide();
     if (job) job.terminate();
     job = null;
     if (url) URL.revokeObjectURL(url);
@@ -138,6 +139,7 @@ function convert(files) {
             save.disabled = false;
             detail.textContent = outputName;
             statusLine.textContent = 'Package ready to download.';
+            showGuide(file);
         };
         job.postMessage(file);
     } catch { reset('Unable to start the local converter. Check your browser settings.'); }
@@ -159,3 +161,132 @@ document.ondrop = e => {
     drop.classList.remove('active');
     convert(e.dataTransfer.files);
 };
+// Read installer markers without executing the file. Only inspect the PE stub
+// and start of its overlay, so installers nested in the payload are less likely to match.
+async function identifyInstaller(file) {
+    const bytes = new Uint8Array(await file.slice(0, 8*1024*1024).arrayBuffer());
+    if (bytes.length < 64 || bytes[0] !== 77 || bytes[1] !== 90) return '';
+    const view = new DataView(bytes.buffer);
+    const pe = view.getUint32(60,true);
+    if (pe+24 > bytes.length || view.getUint32(pe,true) !== 0x4550) return '';
+    const count = view.getUint16(pe+6,true);
+    const first = pe+24+view.getUint16(pe+20,true);
+    if (!count || count > 96 || first+count*40 > bytes.length) return '';
+    let end = first+count*40;
+    const decoder = new TextDecoder('windows-1252');
+    for (let i=0; i<count; i++) {
+        const pos = first+i*40;
+        if (decoder.decode(bytes.subarray(pos,pos+8)) === '.wixburn') return 'burn';
+        end = Math.max(end, view.getUint32(pos+20,true)+view.getUint32(pos+16,true));
+    }
+    const overlay = new Uint8Array(await file.slice(end,end+65536).arrayBuffer());
+    if (decoder.decode(overlay).includes('\xef\xbe\xad\xdeNullsoftInst')) return 'nsis';
+    const stub = decoder.decode(bytes.subarray(0,Math.min(end+65536,bytes.length)));
+    if (/Inno Setup (?:Setup Data|Messages|Setup Loader)/i.test(stub) ||
+        stub.includes('I\x00n\x00n\x00o\x00 \x00S\x00e\x00t\x00u\x00p\x00')) return 'inno';
+    return '';
+}
+
+const guide = byId('guide'), engine = byId('engine'), install = byId('install');
+const removeApp = byId('removeApp'), record = byId('record');
+const method = byId('method'), defaultMethod = method.textContent;
+const switches = {inno:'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',nsis:'/S',burn:'/quiet /norestart'};
+let detected = '', sourceFile = '', analysisId = 0;
+byId('query').value = "& {\n  $term = Read-Host 'Part of the installed app name'\n  if ([string]::IsNullOrWhiteSpace($term)) { return }\n  $apps = @(foreach ($root in 'HKLM:\\SOFTWARE','HKLM:\\SOFTWARE\\WOW6432Node','HKCU:\\SOFTWARE') {\n    Get-ItemProperty \"$root\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\" -ErrorAction SilentlyContinue |\n      Where-Object { $_.DisplayName -and $_.DisplayName.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0 }\n  })\n  if (!$apps.Count) { Write-Host 'No matching app found.'; return }\n  for ($i=0; $i -lt $apps.Count; $i++) {\n    Write-Host ($i+1) $apps[$i].DisplayName $apps[$i].DisplayVersion $apps[$i].Publisher\n  }\n  $choice = Read-Host 'App number'\n  if ($choice -notmatch '^[1-9][0-9]{0,5}$' -or [int]$choice -gt $apps.Count) { return }\n  $app = $apps[([int]$choice-1)]\n  [ordered]@{\n    name = $app.DisplayName\n    version = $app.DisplayVersion\n    key = $app.PSPath.Split([string[]]@('::'),[StringSplitOptions]::None)[-1]\n    quiet = $app.QuietUninstallString\n    uninstall = $app.UninstallString\n    msi = $app.WindowsInstaller\n  } | ConvertTo-Json -Compress\n}";
+
+function clearRule() {
+    method.textContent = defaultMethod;
+    byId('pathLabel').textContent = 'Path';
+    byId('valueLabel').textContent = 'File or folder';
+    byId('path').value = byId('value').value = removeApp.value = '';
+    byId('match').textContent = byId('copied').textContent = '';
+    byId('removeNote').textContent = 'Use the test PC lookup below or check the vendor documentation.';
+}
+function resetGuide() {
+    analysisId++;
+    guide.hidden = true;
+    byId('lookup').open = false;
+    record.value = install.value = engine.value = detected = sourceFile = '';
+    clearRule();
+}
+function updateInstall() {
+    const flags = switches[engine.value];
+    install.value = '"'+sourceFile+'"' + (flags ? ' '+flags : '');
+    byId('confidence').textContent = flags
+        ? (engine.value === detected ? 'Installer signature found. ' : 'Manually selected. ')+'Verify the suggested switches with the vendor.'
+        : 'No confirmed silent switches. Add the vendor’s arguments before copying or select a known installer type.';
+    updateButtons();
+}
+async function showGuide(file) {
+    if (!/\.exe$/i.test(file.name)) return;
+    const id = ++analysisId;
+    let guess = '';
+    try { guess = await identifyInstaller(file); } catch { /* Still offer manual entry. */ }
+    if (id !== analysisId) return;
+    sourceFile = file.name;
+    detected = engine.value = guess;
+    updateInstall();
+    guide.hidden = false;
+}
+engine.onchange = updateInstall;
+function updateButtons() {
+    for (const button of guide.querySelectorAll('[data-copy]')) {
+        const input = byId(button.dataset.copy);
+        button.disabled = !input.value.trim() || (input===install && input.value.trim()==='"'+sourceFile+'"');
+    }
+}
+record.oninput = () => {
+    clearRule();
+    try {
+        if (!record.value.trim()) return;
+        const r = JSON.parse(record.value);
+        const keyPattern = /^(HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\SOFTWARE\\(WOW6432Node\\)?Microsoft\\Windows\\CurrentVersion\\Uninstall\\[^\\\r\n]+$/i;
+        if (typeof r.name !== 'string' || typeof r.key !== 'string' || !keyPattern.test(r.key)) throw Error();
+        const key = r.key.split('\\').pop();
+        const user = /^HKEY_CURRENT_USER/i.test(r.key);
+        const wow = /\\WOW6432Node\\/i.test(r.key);
+        byId('match').textContent = 'Selected '+r.name+' '+(r.version || '')+'. Confirm this is the correct app.';
+        byId('pathLabel').textContent = 'Key path';
+        byId('valueLabel').textContent = 'Value name';
+        byId('path').value = r.key.replace(/\\WOW6432Node\\/i,'\\');
+        byId('value').value = 'DisplayName';
+        method.textContent = 'Choose Registry → Value exists. Associated with a 32-bit app on 64-bit clients: '+(wow?'Yes':'No')+
+            '. '+(user?'Per-user entry. Verify the user context. ':'')+'This checks presence only. Verify the key stays the same across versions.';
+        let cmd = typeof r.quiet === 'string' ? r.quiet.trim() : '';
+        let note = 'From QuietUninstallString. Check the command and its scope before use.';
+        if (Number(r.msi)===1 && /^\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}$/i.test(key)) {
+            cmd = 'msiexec.exe /x '+key+' /qn /norestart';
+            note = 'Based on the registered MSI product code. Verify it removes the entire app.';
+        } else if (!cmd && typeof r.uninstall === 'string') {
+            cmd = r.uninstall.trim();
+            note = 'Registered uninstall command. Confirm silent switches before use.';
+            if (/^"[A-Z]:\\[^"]+\\unins\d{3}\.exe"$/i.test(cmd) && engine.value==='inno') {
+                cmd += ' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
+            } else if (/^"[A-Z]:\\[^"]+\.exe"$/i.test(cmd) && engine.value==='nsis') {
+                cmd += ' /S';
+            }
+        }
+        if (/[\r\n]|%[^%]+%/.test(cmd)) {
+            cmd = '';
+            note = 'Check the registered command for variables or line breaks. Enter a verified absolute command.';
+        }
+        removeApp.value = cmd;
+        if (cmd || note.startsWith('Check')) byId('removeNote').textContent = note;
+    } catch { byId('match').textContent = 'Paste the complete JSON object from the PowerShell lookup.'; }
+    finally { updateButtons(); }
+};
+guide.addEventListener('input', () => { byId('copied').textContent = ''; updateButtons(); });
+for (const button of guide.querySelectorAll('[data-copy]')) {
+    button.onclick = async () => {
+        const field = byId(button.dataset.copy);
+        try {
+            await navigator.clipboard.writeText(field.value);
+            button.textContent = 'Copied';
+            setTimeout(()=>button.textContent='Copy',1500);
+        } catch {
+            field.focus();
+            field.select();
+            byId('copied').textContent = 'Press Ctrl+C or ⌘C to copy the selection.';
+        }
+    };
+}

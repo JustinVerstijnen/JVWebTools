@@ -21,10 +21,18 @@ IntunePackageTool is a lightweight, web-based tool created by Justin Verstijnen.
 - Upload your source file to a packaging server or run it on your device.
 - Package folders, multiple files or additional dependencies.
 - Extract MSI properties such as the product code or product version.
-- Generate installation commands, uninstall commands or detection rules.
+- Configure the Intune app automatically. EXE suggestions are separate from the package.
 - Upload the package to Microsoft Intune or deploy it to devices.
 
 For applications that require multiple files or automatic MSI metadata extraction, use the [Microsoft Win32 Content Prep Tool](https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool).
+
+## EXE deployment settings
+
+After packaging an EXE, review the **Intune settings** panel. It checks for Inno Setup, NSIS and WiX Burn signatures without running the file. The suggested switches are starting points. For unknown installers, enter the vendor's silent arguments. Copy verified commands into **Program** in Intune.
+
+For a file detection rule, use the installed program on a test PC. Alternatively, expand the lookup, review the PowerShell snippet and run it on a Windows test PC with the app installed. Select the app and paste the resulting JSON into the tool. Verify the app, scope, command and registry key. A registry value check confirms presence only. A bootstrapper may install multiple products, and uninstall commands can vary by version. Review the JSON for private paths before pasting it into a page with external scripts.
+
+See [Microsoft's Win32 app instructions](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32), [Inno Setup switches](https://jrsoftware.org/ishelp/topic_setupcmdline.htm) and [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html).
 
 ## Hosting
 
@@ -45,6 +53,10 @@ The page uses Umami Cloud for analytics and Google AdSense for advertising. Thes
 - **Dependencies** — Built-in browser APIs for packaging
 
 ## Changelog/new features
+
+### Version 1.1.0
+
+- Added local EXE recognition, editable deployment commands and a test PC lookup for registry detection.
 
 ### Version 1.0.0
 

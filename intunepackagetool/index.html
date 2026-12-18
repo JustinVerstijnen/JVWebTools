@@ -42,6 +42,39 @@
             <div id="status" role="status" aria-live="polite">Files are processed locally in your browser.</div>
         </section>
 
+<section id="guide" hidden aria-labelledby="guideHeading">
+    <h2 id="guideHeading">Intune settings</h2>
+    <p>Copy these suggestions into <b>Program</b> and <b>Detection rules</b> in Intune. They are separate from the download. Test silent installation and removal on a pilot device.</p>
+    <label for="engine">Installer type</label>
+    <select id="engine">
+        <option value="">Custom / unknown</option>
+        <option value="inno">Inno Setup</option>
+        <option value="nsis">NSIS (Nullsoft)</option>
+        <option value="burn">WiX Burn</option>
+    </select>
+    <small id="confidence"></small>
+    <label for="install">Install command</label>
+    <div class="setting"><input id="install" spellcheck="false"><button data-copy="install">Copy</button></div>
+    <label for="removeApp">Uninstall command</label>
+    <div class="setting"><input id="removeApp" spellcheck="false" placeholder="Enter the vendor’s silent uninstall command"><button data-copy="removeApp">Copy</button></div>
+    <small id="removeNote"></small>
+    <details id="lookup">
+        <summary>Find the uninstall command and detection rule on a test PC</summary>
+        <p>On a Windows test PC with the app installed, review and run this read-only command in 64-bit PowerShell. Search by app name and choose the matching number. It reads the uninstall registry without running the app.</p>
+        <div class="setting"><textarea id="query" readonly rows="4" aria-label="PowerShell lookup"></textarea><button data-copy="query">Copy</button></div>
+        <label for="record">Paste the single JSON result here</label>
+        <textarea id="record" rows="2" placeholder='{"name":"Example", ...}' spellcheck="false"></textarea>
+        <small id="match" role="status"></small>
+    </details>
+    <h3>Detection rule</h3>
+    <p id="method">In Intune, choose Manually configure detection rules → File. Use the installed application path on a test PC and select File or folder exists.</p>
+    <label for="path" id="pathLabel">Path</label>
+    <div class="setting"><input id="path" placeholder="Folder containing the installed program" spellcheck="false"><button data-copy="path">Copy</button></div>
+    <label for="value" id="valueLabel">File or folder</label>
+    <div class="setting"><input id="value" placeholder="Installed executable, not the setup file" spellcheck="false"><button data-copy="value">Copy</button></div>
+    <small id="copied" role="status"></small>
+</section>
+
         <div class="footer">
             <a href="https://github.com/JustinVerstijnen/IntunePackageTool" target="_blank" rel="noopener noreferrer">&copy; 2026 Intune Package Tool by Justin Verstijnen. Click here to visit GitHub project.</a>
         </div>
