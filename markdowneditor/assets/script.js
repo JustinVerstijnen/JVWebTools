@@ -27,11 +27,15 @@ const IMAGE_MIME_EXTENSIONS = {
   "image/tiff": ".tif"
 };
 
+// Shared, canonical choices for both Markdown code blocks and Docsy code cards.
 const LANGUAGES = [
-  ["powershell", "PowerShell"], ["cmd", "cmd"], ["bash", "Bash"], ["json", "JSON"], ["csv", "CSV"],
-  ["html", "HTML"], ["css", "CSS"], ["javascript", "JavaScript"], ["typescript", "TypeScript"],
-  ["python", "Python"], ["yaml", "YAML"], ["xml", "XML"], ["sql", "SQL"], ["text", "Plain text"]
+  ["powershell", "PowerShell"], ["cmd", "cmd"], ["bash", "Bash"], ["json", "JSON"],
+  ["yaml", "YAML"], ["kusto", "KQL"], ["bicep", "Bicep"], ["text", "Plain text"]
 ];
+const PLAIN_TEXT_CODE_ALIASES = new Set([
+  "plain", "plain text", "dynamic membership rule", "csharp", "css", "csv",
+  "reg", "html", "markdown"
+]);
 const ALERTS = [
   ["info", "Info", "NOTE"],
   ["warning", "Warning", "WARNING"],
@@ -1256,7 +1260,8 @@ async function uploadImageFileFromPanel(file) {
   await uploadImageSourceToPanel({ type: "file", value: file });
 }
 function languageOptions(selected = "powershell") {
-  return LANGUAGES.map(([value, label]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`).join("");
+  const choice = codeLanguageChoice(selected);
+  return LANGUAGES.map(([value, label]) => `<option value="${value}" ${value === choice ? "selected" : ""}>${label}</option>`).join("");
 }
 function alertOptions(selected = "info") {
   return ALERTS.map(([value, label]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`).join("");
@@ -1265,16 +1270,25 @@ function alertOptions(selected = "info") {
 function optionLabel(options, selected) {
   return (options.find(([value]) => value === selected) || options[0] || [selected, selected])[1];
 }
-function languageTitle(language) {
-  const normalized = String(language || "").trim();
-  return LANGUAGES.find(([value]) => value === normalized)?.[1] || normalized || "Plain text";
+function findCodeLanguageChoice(value) {
+  const normalized = String(value || "").replace(/\*\*/g, "").trim().toLowerCase();
+  if (PLAIN_TEXT_CODE_ALIASES.has(normalized)) return "text";
+  return LANGUAGES.find(([key, title]) => key === normalized || title.toLowerCase() === normalized)?.[0];
+}
+function codeLanguageChoice(language, header = "") {
+  return findCodeLanguageChoice(header) || findCodeLanguageChoice(language) || "text";
+}
+function languageTitle(language, header = "") {
+  return optionLabel(LANGUAGES, codeLanguageChoice(language, header));
 }
 function blockDropdownHtml(type, options, selected) {
   const label = optionLabel(options, selected);
   const items = options.map(([value, text]) => `<button type="button" role="option" data-value="${escapeHtml(value)}" aria-selected="${value === selected ? "true" : "false"}">${escapeHtml(text)}</button>`).join("");
   return `<div class="block-dropdown" contenteditable="false" data-dropdown-type="${escapeHtml(type)}" data-value="${escapeHtml(selected)}"><button type="button" class="block-dropdown-toggle" aria-haspopup="listbox" aria-expanded="false"><span>${escapeHtml(label)}</span></button><div class="block-dropdown-menu" role="listbox">${items}</div></div>`;
 }
-function languageDropdownHtml(selected = "powershell") { return blockDropdownHtml("language", LANGUAGES, selected); }
+function languageDropdownHtml(selected = "powershell", header = "") {
+  return blockDropdownHtml("language", LANGUAGES, codeLanguageChoice(selected, header));
+}
 function alertDropdownHtml(selected = "info") { return blockDropdownHtml("alert", ALERTS.map(([value, label]) => [value, label]), selected); }
 function alertTitleInputHtml(color = "info", title = "") {
   const value = String(title || "").trim() || getDefaultDocsyAlertTitle(color);
@@ -1290,8 +1304,11 @@ function getAlertBlockTitle(block) {
 function codeBlockHtml(language = "powershell", code = "") {
   return `<div class="code-block editable-card" contenteditable="false" data-language="${escapeHtml(language)}"><div class="block-settings" contenteditable="false"><span><i class="fa-solid fa-code"></i> Code block</span><label>Language ${languageDropdownHtml(language)}</label></div><pre contenteditable="true" spellcheck="false"><code>${escapeHtml(code)}</code></pre></div><p><br></p>`;
 }
-function docsyCodeBlockHtml(language = "bash", code = "") {
-  return `<div class="docsy-code-block editable-card" contenteditable="false" data-language="${escapeHtml(language)}"><div class="block-settings" contenteditable="false"><span><i class="fa-solid fa-file-code"></i> Docsy code card</span><label>Language ${languageDropdownHtml(language)}</label></div><pre contenteditable="true" spellcheck="false"><code>${escapeHtml(code)}</code></pre></div><p><br></p>`;
+function docsyCodeBlockHtml(language = "bash", code = "", header = "") {
+  // A legacy card can have a canonical header that differs from its highlighting language.
+  // Keep the original lang until the user explicitly selects a new language.
+  const title = languageTitle(language, header);
+  return `<div class="docsy-code-block editable-card" contenteditable="false" data-language="${escapeHtml(language)}" data-code-header="${escapeHtml(title)}"><div class="block-settings" contenteditable="false"><span><i class="fa-solid fa-file-code"></i> Docsy code card</span><label>Language ${languageDropdownHtml(language, title)}</label></div><pre contenteditable="true" spellcheck="false"><code>${escapeHtml(code)}</code></pre></div><p><br></p>`;
 }
 function htmlBlockHtml() {
   return codeBlockHtml("html", `<section class="custom-block">\n  <h2>Custom HTML</h2>\n  <p>Edit this HTML block.</p>\n</section>`);
@@ -1958,9 +1975,9 @@ ${txt}
   }
   if (node.matches(".docsy-code-block")) {
     const lang = node.dataset.language || "bash";
-    const title = languageTitle(lang);
+    const title = languageTitle(lang, node.dataset.codeHeader);
     const code = node.querySelector("pre")?.textContent || "";
-    return `\n\n{{< card code=true header="**${title}**" lang="${lang}" >}}\n${code.replace(/\n$/, "")}\n{{< /card >}}\n\n`;
+    return `\n\n{{< card code=true header="${title}" lang="${escapeShortcodeAttribute(lang)}" >}}\n${code.replace(/\n$/, "")}\n{{< /card >}}\n\n`;
   }
   if (node.matches(".code-block")) {
     const lang = node.dataset.language || "text";
@@ -2200,9 +2217,11 @@ function markdownToHtml(markdown) {
     tokens.push(codeBlockHtml((lang || "text").trim(), code.trim()));
     return token;
   });
-  text = text.replace(/{{<\s*card\s+code=true[^>]*lang="([^"]+)"[^>]*>}}([\s\S]*?){{<\s*\/card\s*>}}/g, (_, lang, code) => {
+  text = text.replace(/{{<\s*card\s+code=true\b([^>]*)>}}([\s\S]*?){{<\s*\/card\s*>}}/g, (_, attrs, code) => {
     const token = `__TOKEN_${tokens.length}__`;
-    tokens.push(docsyCodeBlockHtml((lang || "bash").trim(), code.trim()));
+    const lang = (getShortcodeAttribute(attrs, "lang") || "text").trim();
+    const header = getShortcodeAttribute(attrs, "header");
+    tokens.push(docsyCodeBlockHtml(lang, code.trim(), header));
     return token;
   });
   text = text.replace(/{{%\s*alert([^%]*)%}}([\s\S]*?){{%\s*\/alert\s*%}}/g, (_, attrs, body) => {
@@ -4392,7 +4411,28 @@ function ensureBlockDropdown(block, type) {
   if (!label) return;
   let dropdown = label.querySelector(`.block-dropdown[data-dropdown-type="${type}"]`);
   const nativeSelect = type === "alert" ? label.querySelector("select.alert-color") : label.querySelector("select.code-language");
-  const value = nativeSelect?.value || (type === "alert" ? (block.dataset.color || "info") : (block.dataset.language || "text"));
+  const isLanguage = type === "language";
+  const rawLanguage = block.dataset.language || nativeSelect?.value || "text";
+  const value = isLanguage
+    ? codeLanguageChoice(rawLanguage, block.dataset.codeHeader)
+    : (nativeSelect?.value || block.dataset.color || "info");
+  if (isLanguage) {
+    block.dataset.language = rawLanguage;
+    if (block.matches(".docsy-code-block")) {
+      block.dataset.codeHeader = languageTitle(rawLanguage, block.dataset.codeHeader);
+    }
+    // Local storage can contain an old dropdown. Replace only outdated language menus.
+    if (dropdown) {
+      const buttons = Array.from(dropdown.querySelectorAll(".block-dropdown-menu button"));
+      const isCurrent = buttons.length === LANGUAGES.length &&
+        LANGUAGES.every(([key, title], index) =>
+          buttons[index].dataset.value === key && buttons[index].textContent === title);
+      if (!isCurrent) {
+        dropdown.remove();
+        dropdown = null;
+      }
+    }
+  }
   if (!dropdown) {
     if (nativeSelect) nativeSelect.remove();
     label.insertAdjacentHTML("beforeend", type === "alert" ? alertDropdownHtml(value) : languageDropdownHtml(value));
@@ -4404,8 +4444,10 @@ function applyBlockDropdownValue(dropdown, value) {
   const block = dropdown.closest(".code-block, .docsy-code-block, .docsy-alert-block, .markdown-alert-block");
   if (!block) return;
   if (dropdown.dataset.dropdownType === "language") {
-    block.dataset.language = value;
-    refreshBlockDropdown(dropdown, value);
+    const language = codeLanguageChoice(value);
+    block.dataset.language = language;
+    if (block.matches(".docsy-code-block")) block.dataset.codeHeader = languageTitle(language);
+    refreshBlockDropdown(dropdown, language);
   } else {
     const previousColor = block.dataset.color || "info";
     block.dataset.color = value;
@@ -4532,7 +4574,9 @@ function bindEmbeddedSelect(select) {
 function updateCodeLanguageSelect(select) {
   const block = select.closest(".code-block, .docsy-code-block");
   if (!block) return;
-  block.dataset.language = select.value;
+  const language = codeLanguageChoice(select.value);
+  block.dataset.language = language;
+  if (block.matches(".docsy-code-block")) block.dataset.codeHeader = languageTitle(language);
   syncSelectSelectedAttributes(select);
   saveProject();
 }
