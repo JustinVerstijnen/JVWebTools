@@ -113,6 +113,7 @@ const titleLine = byId('name'), detail = byId('detail');
 const initial = [titleLine.textContent, detail.textContent, statusLine.textContent];
 let job, url, outputName;
 function reset(error) {
+    byId('packageSection').classList.toggle('has-file', false);
     resetGuide();
     if (job) job.terminate();
     job = null;
@@ -134,6 +135,7 @@ function convert(files) {
     if (/\.intunewin$/i.test(file.name)) return reset('This file is already an Intune package.');
     if (/[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(file.name)) return reset('Choose a valid Windows file name.');
     outputName = file.name.replace(/(.+)\.[^.]+$/, '$1')+'.intunewin';
+    byId('packageSection').classList.toggle('has-file', true);
     titleLine.textContent = file.name;
     detail.textContent = (file.size/1048576).toLocaleString('en',{maximumFractionDigits:2})+' MiB';
     statusLine.textContent = 'Creating package…';
@@ -231,6 +233,7 @@ function renderMetadata() {
     byId('appVersion').textContent = installerMetadata.version || 'Not available';
     byId('rawPath').textContent = installerMetadata.rawPath;
     byId('rawExecutable').textContent = installerMetadata.executable || 'Not confirmed';
+    byId('rawUninstallDir').textContent = installerMetadata.uninstallDir || 'Not confirmed';
     const suggestion=currentRecommendation();
     byId('metadataNote').textContent = suggestion
         ? 'Read from the compressed installer header. The suggested command targets the folder below on 64-bit Windows in System context; the unmodified installer may use a different path. Check on a pilot PC.'
@@ -245,6 +248,10 @@ function applyAutomaticRule() {
     }
     byId('path').value = recommendation.filePath;
     byId('value').value = recommendation.file;
+    if (recommendation.uninstallCandidate) {
+        removeApp.value = '"'+recommendation.uninstallCandidate+'" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART';
+        byId('removeNote').textContent = 'Suggested Inno Setup uninstaller on a standard C: drive (unins000.exe). Verify the actual path and numeric suffix on a test PC; a registry lookup below can replace this suggestion.';
+    }
     method.textContent = recommendation.file
         ? 'Rule type: File · Detection method: File or folder exists · Associated with a 32-bit app on 64-bit clients: No. Use with the suggested System installation command. This detects presence, not a particular version.'
         : 'Folder read from metadata; main executable could not be confirmed. Enter the actual installed file, then choose File or folder exists. Associated with a 32-bit app on 64-bit clients: No.';

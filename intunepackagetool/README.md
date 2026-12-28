@@ -9,7 +9,7 @@ IntunePackageTool is a lightweight, web-based tool created by Justin Verstijnen.
   - Windows installers (`.exe` and `.msi`)
   - PowerShell scripts (`.ps1`)
   - Batch scripts (`.bat` and `.cmd`)
-- Start packaging automatically as soon as you select a file.
+- Start packaging automatically as soon as you select a file; the upload area collapses into a compact row, with Clear and Download still available.
 - Process the file locally without installing any software or running a command.
 - Download the package using the original file name with the `.intunewin` extension. For example, `Setup.exe` becomes `Setup.intunewin`.
 - Select **Clear** to cancel processing or discard the current package and start again.
@@ -55,6 +55,12 @@ The page uses Umami Cloud for analytics and Google AdSense for advertising. Thes
 - **Dependencies** — Built-in browser APIs for packaging
 
 ## Changelog/new features
+
+### Version 1.2.1 (local customised build)
+
+- Collapses the file selection area after selecting a valid file.
+- Orders the Intune settings as installer type, **2. Application** (install and uninstall), **4. Detection rule** and installer metadata.
+- Suggests a silent Inno Setup uninstall command when the installer metadata identifies an uninstall directory under `{app}`. The suggestion assumes a standard C: drive and `unins000.exe`; verify the installed uninstaller, since the numeric suffix or path may differ. The test-PC registry lookup remains available to override this suggestion. The original setup EXE does not have a general Inno Setup `/UNINSTALL` switch.
 
 ### Version 1.2.0 (local customised build)
 

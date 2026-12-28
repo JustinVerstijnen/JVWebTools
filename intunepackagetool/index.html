@@ -20,11 +20,13 @@
         <h1>Intune Package Tool</h1>
         <div class="subtitle">Convert a single file into a .intunewin package for Microsoft Intune.</div>
 
-        <section class="searchbox" aria-label="Package a file">
+        <section id="packageSection" class="searchbox" aria-label="Package a file">
             <button type="button" id="drop">
                 <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M24 3 44 13 24 23 4 13Z" fill="#eaf2fe"/><path d="M4 13v22l20 10 20-10V13M24 23v22M14 8l20 10v9l-5 2v-9L9 10"/></svg>
-                <strong id="name">Drop a file here or click to browse</strong>
-                <span id="detail">Select a single installer or script</span>
+                <span class="drop-file-text">
+                    <strong id="name">Drop a file here or click to browse</strong>
+                    <span id="detail">Select a single installer or script</span>
+                </span>
             </button>
             <div id="inputActionRow" class="action-row">
                 <input id="fileInput" type="file" hidden>
@@ -53,21 +55,18 @@
         <option value="burn">WiX Burn</option>
     </select>
     <small id="confidence"></small>
-    <div id="metadataPanel" hidden>
-        <h3>Installer metadata</h3>
-        <dl id="metadataFields">
-            <dt>Application</dt><dd id="appName"></dd>
-            <dt>Version</dt><dd id="appVersion"></dd>
-            <dt>Default folder</dt><dd id="rawPath"></dd>
-            <dt>Executable candidate</dt><dd id="rawExecutable"></dd>
-        </dl>
-        <small id="metadataNote"></small>
-    </div>
+    <h3>2. Application</h3>
     <label for="install">Install command</label>
     <div class="setting"><input id="install" spellcheck="false"><button data-copy="install">Copy</button></div>
     <label for="removeApp">Uninstall command</label>
     <div class="setting"><input id="removeApp" spellcheck="false" placeholder="Enter the vendor’s silent uninstall command"><button data-copy="removeApp">Copy</button></div>
     <small id="removeNote"></small>
+    <h3>4. Detection rule</h3>
+    <p id="method">In Intune, choose Manually configure detection rules → File. Use the installed application path on a test PC and select File or folder exists.</p>
+    <label for="path" id="pathLabel">Path</label>
+    <div class="setting"><input id="path" placeholder="Folder containing the installed program" spellcheck="false"><button data-copy="path">Copy</button></div>
+    <label for="value" id="valueLabel">File or folder</label>
+    <div class="setting"><input id="value" placeholder="Installed executable, not the setup file" spellcheck="false"><button data-copy="value">Copy</button></div>
     <details id="lookup">
         <summary>Find the uninstall command and detection rule on a test PC</summary>
         <p>On a Windows test PC with the app installed, review and run this read-only command in 64-bit PowerShell. Search by app name and choose the matching number. It reads the uninstall registry without running the app.</p>
@@ -76,12 +75,17 @@
         <textarea id="record" rows="2" placeholder='{"name":"Example", ...}' spellcheck="false"></textarea>
         <small id="match" role="status"></small>
     </details>
-    <h3>Detection rule</h3>
-    <p id="method">In Intune, choose Manually configure detection rules → File. Use the installed application path on a test PC and select File or folder exists.</p>
-    <label for="path" id="pathLabel">Path</label>
-    <div class="setting"><input id="path" placeholder="Folder containing the installed program" spellcheck="false"><button data-copy="path">Copy</button></div>
-    <label for="value" id="valueLabel">File or folder</label>
-    <div class="setting"><input id="value" placeholder="Installed executable, not the setup file" spellcheck="false"><button data-copy="value">Copy</button></div>
+    <div id="metadataPanel" hidden>
+        <h3>Installer metadata</h3>
+        <dl id="metadataFields">
+            <dt>Application</dt><dd id="appName"></dd>
+            <dt>Version</dt><dd id="appVersion"></dd>
+            <dt>Default folder</dt><dd id="rawPath"></dd>
+            <dt>Executable candidate</dt><dd id="rawExecutable"></dd>
+            <dt>Uninstaller folder</dt><dd id="rawUninstallDir"></dd>
+        </dl>
+        <small id="metadataNote"></small>
+    </div>
     <small id="copied" role="status"></small>
 </section>
 

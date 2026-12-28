@@ -178,7 +178,7 @@ function installerAnalysisFactory(root) {
                 if (where>=4 && u32(data,where-4)===candidate.length) {executable=match[1];break;}
             }
         }
-        return {format,name,fullName,appId,version,rawPath,executable};
+        return {format,name,fullName,appId,version,rawPath,executable,uninstallDir:fields[13]};
     }
     // Scan the whole file in overlapping chunks (metadata may be near the end).
     async function analyze(file) {
@@ -214,7 +214,16 @@ function installerAnalysisFactory(root) {
         const parts=relative?relative.split('\\'):[];
         const file=parts.pop()||'';
         const folder=programFiles+'\\'+path[2];
-        return {folder, filePath:[folder,...parts].join('\\'), file,
+        // An Inno uninstaller normally has the numeric suffix 000. Only offer a
+        // candidate if the metadata describes the uninstaller directory relative to {app}.
+        const uninstallMatch=(info.uninstallDir||'').match(/^\{app\}(?:\\(.+))?$/i);
+        let uninstallCandidate='';
+        if (uninstallMatch && (!uninstallMatch[1] || uninstallMatch[1].split('\\').every(validSegment))) {
+            // Intune does not expand environment variables in the uninstall command.
+            const defaultWindowsFolder=x86?'C:\\Program Files (x86)':'C:\\Program Files';
+            uninstallCandidate=[defaultWindowsFolder,path[2],...(uninstallMatch[1]?[uninstallMatch[1]]:[]),'unins000.exe'].join('\\');
+        }
+        return {folder, filePath:[folder,...parts].join('\\'), file, uninstallCandidate,
             installArgs:'/ALLUSERS /DIR="expand:'+constant+'\\'+path[2]+'"',
             target:'64-bit Windows, system / all users'};
     }
