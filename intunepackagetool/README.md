@@ -20,7 +20,7 @@ IntunePackageTool is a lightweight, web-based tool created by Justin Verstijnen.
 
 - Upload your source file to a packaging server or run it on your device.
 - Package folders, multiple files or additional dependencies.
-- Extract MSI properties such as the product code or product version.
+- Extract MSI properties such as the product code or product version. Automatic path inspection is currently limited to supported Inno Setup EXEs.
 - Configure the Intune app automatically. EXE suggestions are separate from the package.
 - Upload the package to Microsoft Intune or deploy it to devices.
 
@@ -30,7 +30,9 @@ For applications that require multiple files or automatic MSI metadata extractio
 
 After packaging an EXE, review the **Intune settings** panel. It checks for Inno Setup, NSIS and WiX Burn signatures without running the file. The suggested switches are starting points. For unknown installers, enter the vendor's silent arguments. Copy verified commands into **Program** in Intune.
 
-For a file detection rule, use the installed program on a test PC. Alternatively, expand the lookup, review the PowerShell snippet and run it on a Windows test PC with the app installed. Select the app and paste the resulting JSON into the tool. Verify the app, scope, command and registry key. A registry value check confirms presence only. A bootstrapper may install multiple products, and uninstall commands can vary by version. Review the JSON for private paths before pasting it into a page with external scripts.
+For supported Unicode Inno Setup 6.0–6.2 installers, the tool checks the compressed header locally (LZMA1 and CRC validation) and shows the installer name, version, default directory and candidate executable. The folder and file rule are prefilled only when the metadata can be interpreted. For Program Files paths, the suggested command adds `/ALLUSERS` and an explicit `/DIR` for 64-bit Windows in System context. This is a recommended target, not a guarantee of how every installer behaves. The installed file version is not inferred from the installer version. A bootstrapper, custom setup script, unsupported compression/layout or a user-specific directory may require manual verification. The tool does not run the installer. Existing installs and installer scripts may affect the final path.
+
+For an unconfirmed file detection rule, use the installed program on a test PC. Alternatively, expand the lookup, review the PowerShell snippet and run it on a Windows test PC with the app installed. Select the app and paste the resulting JSON into the tool. Verify the app, scope, command and registry key. A registry value check confirms presence only. A bootstrapper may install multiple products, and uninstall commands can vary by version. Review the JSON for private paths before pasting it into a page with external scripts.
 
 See [Microsoft's Win32 app instructions](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32), [Inno Setup switches](https://jrsoftware.org/ishelp/topic_setupcmdline.htm) and [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html).
 
@@ -53,6 +55,13 @@ The page uses Umami Cloud for analytics and Google AdSense for advertising. Thes
 - **Dependencies** — Built-in browser APIs for packaging
 
 ## Changelog/new features
+
+### Version 1.2.0 (local customised build)
+
+- Added bounded, local Inno Setup metadata extraction in the packaging worker.
+- Added editable file detection suggestions and matching machine-wide installation arguments for supported Program Files paths.
+- Left unsupported installers and uncertain metadata on the existing manual/test-PC lookup path. No new network dependencies.
+- Validation for this build: the supplied Greenshot 1.3.328 EXE (Inno Setup 6.1.0) produced its expected metadata and suggested file rule; the supplied Adobe Download Manager produced no automatic rule. The package was decrypted and its contents compared byte-for-byte. The JavaScript and simulated UI were tested locally; a Windows installation and Intune deployment were not tested. Other Inno layouts are not guaranteed.
 
 ### Version 1.1.0
 

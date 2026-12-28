@@ -91,7 +91,17 @@ function packageWorker() {
         ]);
     }
     self.onmessage = async ({data}) => {
-        try { self.postMessage({result:await pack(data)}); }
+        try {
+            const result = await pack(data);
+            let signature = '', metadata = null;
+            if (/\.exe$/i.test(data.name)) {
+                try {
+                    signature = await identifyInstaller(data);
+                    if (signature === 'inno') metadata = await InstallerAnalysis.analyze(data);
+                } catch { /* Analysis is optional; the package remains valid. */ }
+            }
+            self.postMessage({result, signature, metadata});
+        }
         catch (e) { self.postMessage({error:e.message || 'Packaging failed.'}); }
     };
 }
@@ -128,7 +138,7 @@ function convert(files) {
     detail.textContent = (file.size/1048576).toLocaleString('en',{maximumFractionDigits:2})+' MiB';
     statusLine.textContent = 'Creating package…';
     try {
-        const script = URL.createObjectURL(new Blob(['('+packageWorker.toString()+')()'],{type:'text/javascript'}));
+        const script = URL.createObjectURL(new Blob([installerAnalysisFactory.toString(), '\ninstallerAnalysisFactory(self);\n', identifyInstaller.toString(), '\n('+packageWorker.toString()+')()'],{type:'text/javascript'}));
         try { job = new Worker(script); } finally { URL.revokeObjectURL(script); }
         job.onerror = () => reset('Packaging failed. Try opening the tool in a recent version of Edge or Chrome.');
         job.onmessage = ({data}) => {
@@ -139,7 +149,7 @@ function convert(files) {
             save.disabled = false;
             detail.textContent = outputName;
             statusLine.textContent = 'Package ready to download.';
-            showGuide(file);
+            showGuide(file, data.signature, data.metadata);
         };
         job.postMessage(file);
     } catch { reset('Unable to start the local converter. Check your browser settings.'); }
@@ -191,7 +201,8 @@ const guide = byId('guide'), engine = byId('engine'), install = byId('install');
 const removeApp = byId('removeApp'), record = byId('record');
 const method = byId('method'), defaultMethod = method.textContent;
 const switches = {inno:'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',nsis:'/S',burn:'/quiet /norestart'};
-let detected = '', sourceFile = '', analysisId = 0;
+let detected = '', sourceFile = '', installerMetadata = null;
+const metadataPanel = byId('metadataPanel');
 byId('query').value = "& {\n  $term = Read-Host 'Part of the installed app name'\n  if ([string]::IsNullOrWhiteSpace($term)) { return }\n  $apps = @(foreach ($root in 'HKLM:\\SOFTWARE','HKLM:\\SOFTWARE\\WOW6432Node','HKCU:\\SOFTWARE') {\n    Get-ItemProperty \"$root\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\" -ErrorAction SilentlyContinue |\n      Where-Object { $_.DisplayName -and $_.DisplayName.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0 }\n  })\n  if (!$apps.Count) { Write-Host 'No matching app found.'; return }\n  for ($i=0; $i -lt $apps.Count; $i++) {\n    Write-Host ($i+1) $apps[$i].DisplayName $apps[$i].DisplayVersion $apps[$i].Publisher\n  }\n  $choice = Read-Host 'App number'\n  if ($choice -notmatch '^[1-9][0-9]{0,5}$' -or [int]$choice -gt $apps.Count) { return }\n  $app = $apps[([int]$choice-1)]\n  [ordered]@{\n    name = $app.DisplayName\n    version = $app.DisplayVersion\n    key = $app.PSPath.Split([string[]]@('::'),[StringSplitOptions]::None)[-1]\n    quiet = $app.QuietUninstallString\n    uninstall = $app.UninstallString\n    msi = $app.WindowsInstaller\n  } | ConvertTo-Json -Compress\n}";
 
 function clearRule() {
@@ -203,32 +214,62 @@ function clearRule() {
     byId('removeNote').textContent = 'Use the test PC lookup below or check the vendor documentation.';
 }
 function resetGuide() {
-    analysisId++;
+    installerMetadata = null;
+    metadataPanel.hidden = true;
     guide.hidden = true;
     byId('lookup').open = false;
     record.value = install.value = engine.value = detected = sourceFile = '';
     clearRule();
 }
+function currentRecommendation() {
+    return engine.value==='inno' && detected==='inno' ? InstallerAnalysis.recommendation(installerMetadata) : null;
+}
+function renderMetadata() {
+    metadataPanel.hidden = !(installerMetadata && engine.value==='inno' && detected==='inno');
+    if (metadataPanel.hidden) return;
+    byId('appName').textContent = installerMetadata.name;
+    byId('appVersion').textContent = installerMetadata.version || 'Not available';
+    byId('rawPath').textContent = installerMetadata.rawPath;
+    byId('rawExecutable').textContent = installerMetadata.executable || 'Not confirmed';
+    const suggestion=currentRecommendation();
+    byId('metadataNote').textContent = suggestion
+        ? 'Read from the compressed installer header. The suggested command targets the folder below on 64-bit Windows in System context; the unmodified installer may use a different path. Check on a pilot PC.'
+        : 'Default folder read from the installer, but it cannot be mapped confidently to a machine-wide file rule. Use the test-PC lookup.';
+}
+function applyAutomaticRule() {
+    clearRule();
+    const recommendation=currentRecommendation();
+    if (!recommendation) {
+        method.textContent = 'No reliable automatic file rule. '+defaultMethod;
+        return;
+    }
+    byId('path').value = recommendation.filePath;
+    byId('value').value = recommendation.file;
+    method.textContent = recommendation.file
+        ? 'Rule type: File · Detection method: File or folder exists · Associated with a 32-bit app on 64-bit clients: No. Use with the suggested System installation command. This detects presence, not a particular version.'
+        : 'Folder read from metadata; main executable could not be confirmed. Enter the actual installed file, then choose File or folder exists. Associated with a 32-bit app on 64-bit clients: No.';
+}
 function updateInstall() {
     const flags = switches[engine.value];
-    install.value = '"'+sourceFile+'"' + (flags ? ' '+flags : '');
+    const recommendation=currentRecommendation();
+    install.value = '"'+sourceFile+'"' + (flags ? ' '+flags : '') + (recommendation?' '+recommendation.installArgs:'');
     byId('confidence').textContent = flags
-        ? (engine.value === detected ? 'Installer signature found. ' : 'Manually selected. ')+'Verify the suggested switches with the vendor.'
+        ? (engine.value === detected ? 'Installer signature found. ' : 'Manually selected. ')+
+            (recommendation?'Install behavior: System (64-bit Windows). /ALLUSERS and /DIR align the proposed path with the file rule. ': '')+'Verify the suggested switches with the vendor.'
         : 'No confirmed silent switches. Add the vendor’s arguments before copying or select a known installer type.';
+    renderMetadata();
+    applyAutomaticRule();
     updateButtons();
 }
-async function showGuide(file) {
+function showGuide(file, signature, metadata) {
     if (!/\.exe$/i.test(file.name)) return;
-    const id = ++analysisId;
-    let guess = '';
-    try { guess = await identifyInstaller(file); } catch { /* Still offer manual entry. */ }
-    if (id !== analysisId) return;
     sourceFile = file.name;
-    detected = engine.value = guess;
+    detected = engine.value = signature || '';
+    installerMetadata = metadata || null;
     updateInstall();
     guide.hidden = false;
 }
-engine.onchange = updateInstall;
+engine.onchange = () => {record.value='';updateInstall();};
 function updateButtons() {
     for (const button of guide.querySelectorAll('[data-copy]')) {
         const input = byId(button.dataset.copy);
@@ -236,7 +277,7 @@ function updateButtons() {
     }
 }
 record.oninput = () => {
-    clearRule();
+    applyAutomaticRule();
     try {
         if (!record.value.trim()) return;
         const r = JSON.parse(record.value);
