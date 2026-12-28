@@ -214,3 +214,10 @@ button svg {
     .searchbox.has-file #inputActionRow > button,.searchbox.has-file #inputActionRow > .export-control {flex:1 1 0;max-width:none}
     .searchbox.has-file #inputActionRow button {width:100%}
 }
+
+#switchPanel {margin-top:16px;padding:14px;background:#f8fafc;border:1px solid #dfe6ef;border-radius:6px}
+#switchPanel h3 {margin-top:0}
+#switchPanel #pasteHelp {margin-top:12px;background:#edf3f9}
+#switchPanel #pasteHelp textarea {margin-top:10px}
+#switchPanel .setting {align-items:center}
+#switchCandidates {white-space:pre-wrap}

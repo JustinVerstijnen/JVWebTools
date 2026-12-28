@@ -55,6 +55,22 @@
         <option value="burn">WiX Burn</option>
     </select>
     <small id="confidence"></small>
+    <div id="switchPanel" hidden aria-labelledby="switchHeading">
+        <h3 id="switchHeading">Potential installer switches</h3>
+        <small id="switchStatus" role="status" aria-live="polite"></small>
+        <div id="switchResult" hidden>
+            <label for="switchCandidates">Candidates and evidence (not verified)</label>
+            <div class="setting"><textarea id="switchCandidates" readonly rows="4"></textarea><button data-copy="switchCandidates">Copy</button></div>
+        </div>
+        <label for="helpCommand">Help command (PowerShell on a test PC)</label>
+        <div class="setting"><input id="helpCommand" readonly spellcheck="false"><button data-copy="helpCommand">Copy</button></div>
+        <small>Run only a trusted installer in an isolated Windows test VM, from the folder containing the EXE. An installer may ignore /? and start installing. This browser never executes the file.</small>
+        <details id="pasteHelp">
+            <summary>Paste the installer's help output</summary>
+            <textarea id="helpText" rows="4" maxlength="65536" spellcheck="false" aria-label="Installer help output" placeholder="Paste the text returned by the help command here…"></textarea>
+            <small>Options from pasted help are listed above. Review their descriptions, then manually enter verified parameters in the install command.</small>
+        </details>
+    </div>
     <h3>2. Application</h3>
     <label for="install">Install command</label>
     <div class="setting"><input id="install" spellcheck="false"><button data-copy="install">Copy</button></div>
@@ -95,6 +111,7 @@
     </main>
 
 <script src="assets/installer-analysis.js"></script>
+<script src="assets/switch-analysis.js"></script>
 <script src="assets/app.js"></script>
 <br>
 <ins class="adsbygoogle"

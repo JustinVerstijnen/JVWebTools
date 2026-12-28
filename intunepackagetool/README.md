@@ -32,6 +32,10 @@ After packaging an EXE, review the **Intune settings** panel. It checks for Inno
 
 For supported Unicode Inno Setup 6.0–6.2 installers, the tool checks the compressed header locally (LZMA1 and CRC validation) and shows the installer name, version, default directory and candidate executable. The folder and file rule are prefilled only when the metadata can be interpreted. For Program Files paths, the suggested command adds `/ALLUSERS` and an explicit `/DIR` for 64-bit Windows in System context. This is a recommended target, not a guarantee of how every installer behaves. The installed file version is not inferred from the installer version. A bootstrapper, custom setup script, unsupported compression/layout or a user-specific directory may require manual verification. The tool does not run the installer. Existing installs and installer scripts may affect the final path.
 
+For unknown EXE installers, the tool additionally scans printable ASCII and UTF-16LE strings for plausible command-line switches. It inspects the full executable up to 32 MiB; for larger files it samples the first and last 16 MiB. Matches are **unverified candidates**, including any known-looking flags or options in help-like text. Binary compression, dynamic argument parsing and nested installers can prevent reliable extraction, and false positives are possible. No candidates are automatically added to the install command.
+
+When no known installer engine is recognized, the tool also gives a copyable PowerShell command (`& '.\Setup.exe' /?`) and a box to paste the resulting help text. Run only a trusted EXE in an isolated Windows test VM: a help switch is not guaranteed to be supported and may start installation. The page never runs the executable.
+
 For an unconfirmed file detection rule, use the installed program on a test PC. Alternatively, expand the lookup, review the PowerShell snippet and run it on a Windows test PC with the app installed. Select the app and paste the resulting JSON into the tool. Verify the app, scope, command and registry key. A registry value check confirms presence only. A bootstrapper may install multiple products, and uninstall commands can vary by version. Review the JSON for private paths before pasting it into a page with external scripts.
 
 See [Microsoft's Win32 app instructions](https://learn.microsoft.com/en-us/intune/app-management/deployment/add-win32), [Inno Setup switches](https://jrsoftware.org/ishelp/topic_setupcmdline.htm) and [NSIS switches](https://nsis.sourceforge.io/Docs/Chapter3.html).
@@ -55,6 +59,14 @@ The page uses Umami Cloud for analytics and Google AdSense for advertising. Thes
 - **Dependencies** — Built-in browser APIs for packaging
 
 ## Changelog/new features
+
+### Version 1.3.0 (local customised build)
+
+- Adds static switch discovery for unknown PE executables in the existing local worker.
+- Shows candidate strings and their evidence without claiming they are supported or applying them automatically.
+- Adds a copyable PowerShell help command and optional help-output parser; no EXE execution from the browser.
+- Keeps the existing Intune layout and detection logic unchanged.
+- Tested with the supplied Adobe download manager (no plausible static candidates) and Greenshot (existing Inno Setup analysis retained), plus constructed PE-format test data with ASCII, UTF-16LE and help-output candidates, and large-file sampling. The Windows help commands and actual Intune deployment have not been executed.
 
 ### Version 1.2.1 (local customised build)
 

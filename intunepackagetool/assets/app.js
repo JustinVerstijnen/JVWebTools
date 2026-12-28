@@ -93,14 +93,18 @@ function packageWorker() {
     self.onmessage = async ({data}) => {
         try {
             const result = await pack(data);
-            let signature = '', metadata = null;
+            let signature = '', metadata = null, switchScan = null;
             if (/\.exe$/i.test(data.name)) {
                 try {
                     signature = await identifyInstaller(data);
                     if (signature === 'inno') metadata = await InstallerAnalysis.analyze(data);
                 } catch { /* Analysis is optional; the package remains valid. */ }
+                if (!signature) {
+                    try { switchScan = await SwitchAnalysis.scan(data); }
+                    catch { /* Keep the fallback help command available. */ }
+                }
             }
-            self.postMessage({result, signature, metadata});
+            self.postMessage({result, signature, metadata, switchScan});
         }
         catch (e) { self.postMessage({error:e.message || 'Packaging failed.'}); }
     };
@@ -140,7 +144,7 @@ function convert(files) {
     detail.textContent = (file.size/1048576).toLocaleString('en',{maximumFractionDigits:2})+' MiB';
     statusLine.textContent = 'Creating package…';
     try {
-        const script = URL.createObjectURL(new Blob([installerAnalysisFactory.toString(), '\ninstallerAnalysisFactory(self);\n', identifyInstaller.toString(), '\n('+packageWorker.toString()+')()'],{type:'text/javascript'}));
+        const script = URL.createObjectURL(new Blob([installerAnalysisFactory.toString(), '\ninstallerAnalysisFactory(self);\n', switchAnalysisFactory.toString(), '\nswitchAnalysisFactory(self);\n', identifyInstaller.toString(), '\n('+packageWorker.toString()+')()'],{type:'text/javascript'}));
         try { job = new Worker(script); } finally { URL.revokeObjectURL(script); }
         job.onerror = () => reset('Packaging failed. Try opening the tool in a recent version of Edge or Chrome.');
         job.onmessage = ({data}) => {
@@ -151,7 +155,7 @@ function convert(files) {
             save.disabled = false;
             detail.textContent = outputName;
             statusLine.textContent = 'Package ready to download.';
-            showGuide(file, data.signature, data.metadata);
+            showGuide(file, data.signature, data.metadata, data.switchScan);
         };
         job.postMessage(file);
     } catch { reset('Unable to start the local converter. Check your browser settings.'); }
@@ -203,7 +207,7 @@ const guide = byId('guide'), engine = byId('engine'), install = byId('install');
 const removeApp = byId('removeApp'), record = byId('record');
 const method = byId('method'), defaultMethod = method.textContent;
 const switches = {inno:'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-',nsis:'/S',burn:'/quiet /norestart'};
-let detected = '', sourceFile = '', installerMetadata = null;
+let detected = '', sourceFile = '', installerMetadata = null, staticSwitchScan = null;
 const metadataPanel = byId('metadataPanel');
 byId('query').value = "& {\n  $term = Read-Host 'Part of the installed app name'\n  if ([string]::IsNullOrWhiteSpace($term)) { return }\n  $apps = @(foreach ($root in 'HKLM:\\SOFTWARE','HKLM:\\SOFTWARE\\WOW6432Node','HKCU:\\SOFTWARE') {\n    Get-ItemProperty \"$root\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*\" -ErrorAction SilentlyContinue |\n      Where-Object { $_.DisplayName -and $_.DisplayName.IndexOf($term,[StringComparison]::OrdinalIgnoreCase) -ge 0 }\n  })\n  if (!$apps.Count) { Write-Host 'No matching app found.'; return }\n  for ($i=0; $i -lt $apps.Count; $i++) {\n    Write-Host ($i+1) $apps[$i].DisplayName $apps[$i].DisplayVersion $apps[$i].Publisher\n  }\n  $choice = Read-Host 'App number'\n  if ($choice -notmatch '^[1-9][0-9]{0,5}$' -or [int]$choice -gt $apps.Count) { return }\n  $app = $apps[([int]$choice-1)]\n  [ordered]@{\n    name = $app.DisplayName\n    version = $app.DisplayVersion\n    key = $app.PSPath.Split([string[]]@('::'),[StringSplitOptions]::None)[-1]\n    quiet = $app.QuietUninstallString\n    uninstall = $app.UninstallString\n    msi = $app.WindowsInstaller\n  } | ConvertTo-Json -Compress\n}";
 
@@ -217,6 +221,11 @@ function clearRule() {
 }
 function resetGuide() {
     installerMetadata = null;
+    staticSwitchScan = null;
+    byId('switchPanel').hidden = byId('switchResult').hidden = true;
+    byId('switchCandidates').value = byId('helpCommand').value = byId('helpText').value = '';
+    byId('switchStatus').textContent = '';
+    byId('pasteHelp').open = false;
     metadataPanel.hidden = true;
     guide.hidden = true;
     byId('lookup').open = false;
@@ -256,6 +265,30 @@ function applyAutomaticRule() {
         ? 'Rule type: File · Detection method: File or folder exists · Associated with a 32-bit app on 64-bit clients: No. Use with the suggested System installation command. This detects presence, not a particular version.'
         : 'Folder read from metadata; main executable could not be confirmed. Enter the actual installed file, then choose File or folder exists. Associated with a 32-bit app on 64-bit clients: No.';
 }
+function renderSwitches() {
+    const visible=!engine.value && !!sourceFile;
+    byId('switchPanel').hidden=!visible;
+    if (!visible) return;
+    // PowerShell invocation; escape a literal apostrophe in the filename.
+    byId('helpCommand').value="& '.\\"+sourceFile.replaceAll("'","''")+"' /?";
+    const pasted=SwitchAnalysis.fromHelp(byId('helpText').value);
+    const staticResults=staticSwitchScan?.candidates||[];
+    const combined=new Map();
+    // Prefer the pasted help when a candidate appears in both sources.
+    for (const candidate of [...pasted,...staticResults]) if (!combined.has(candidate.token)) combined.set(candidate.token,candidate);
+    const results=[...combined.values()].slice(0,30);
+    const scope=staticSwitchScan?.scannedBytes
+        ? (staticSwitchScan.scannedBytes===staticSwitchScan.totalBytes?'Whole executable scanned.':'First and last 16 MiB scanned; middle not inspected.')
+        : (staticSwitchScan?.reason==='not-pe'?'No valid Windows PE header found.':'Static switch analysis not available.');
+    const finding=staticResults.length
+        ? staticResults.length+' possible switch string(s) found. These may not be accepted by the installer.'
+        : staticSwitchScan?.scannedBytes ? 'No plausible switch strings found in the inspected data. Compressed installers may hide their options.'
+        : 'Use the vendor documentation or the help command on a test PC.';
+    byId('switchStatus').textContent=scope+' '+finding+(byId('helpText').value.trim()?' Pasted help: '+pasted.length+' candidate(s).':'');
+    byId('switchResult').hidden=!results.length;
+    byId('switchCandidates').value=results.map(r=>r.token+'  ['+r.source+']  '+r.evidence).join('\n');
+}
+byId('helpText').oninput=()=>{renderSwitches();updateButtons();};
 function updateInstall() {
     const flags = switches[engine.value];
     const recommendation=currentRecommendation();
@@ -265,14 +298,16 @@ function updateInstall() {
             (recommendation?'Install behavior: System (64-bit Windows). /ALLUSERS and /DIR align the proposed path with the file rule. ': '')+'Verify the suggested switches with the vendor.'
         : 'No confirmed silent switches. Add the vendor’s arguments before copying or select a known installer type.';
     renderMetadata();
+    renderSwitches();
     applyAutomaticRule();
     updateButtons();
 }
-function showGuide(file, signature, metadata) {
+function showGuide(file, signature, metadata, switchScan) {
     if (!/\.exe$/i.test(file.name)) return;
     sourceFile = file.name;
     detected = engine.value = signature || '';
     installerMetadata = metadata || null;
+    staticSwitchScan = switchScan || null;
     updateInstall();
     guide.hidden = false;
 }
